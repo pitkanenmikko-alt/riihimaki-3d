@@ -462,6 +462,7 @@ const TREE_GEO = (() => {
 const SHRUB_GEO = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.5, 1).translate(0, 0.5, 0);
 const TRUNK_GEO = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true).translate(0, 0.5, 0);
 const TRUNK_H = [0.16, 0.56, 0.3];
+const CROWN_K = [0.13, 0.17, 0.24];   // latvuksen sade / korkeus enintaan: kuusi, manty, lehtipuu
 const TREE_BASE = ['#2c4a2e', '#4a6334', '#5f8c37'].map(c => new THREE.Color(c));   // kuusi, manty, lehtipuu
 const TREE_ALT = ['#35553a', '#56693a', '#7fa046'].map(c => new THREE.Color(c));
 const SPRING = [new THREE.Color('#8fbf4f'), new THREE.Color('#a9cf63')];
@@ -546,7 +547,8 @@ async function loadTreeBlock(key) {
   for (let k = 0; k < n; k++) {
     const o = k * 12;
     const x = bx + dv.getUint16(o, true) / 10, y = by + dv.getUint16(o + 2, true) / 10, z = dv.getInt16(o + 4, true) / 10;
-    const h = dv.getUint8(o + 6) / 5, rr = dv.getUint8(o + 7) / 10, s = dv.getUint8(o + 8);
+    const h = dv.getUint8(o + 6) / 5, s = dv.getUint8(o + 8);
+    const rr = Math.min(dv.getUint8(o + 7) / 10, CROWN_K[s] * h + 0.4);   // laserin latvusleveys yhdistaa tiheissa metsissa naapurilatvat: rajaa lajin luontaiseen muotoon
     const rnd = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
     q.setFromAxisAngle(up, rnd * 6.2832);
     p.set(x, z - 0.4, -y);
