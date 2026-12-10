@@ -326,6 +326,7 @@ async function loadPiece(name) {
   for (const buf of bufs) {
     const g = await loader.parseAsync(buf, '');
     g.scene.traverse(o => { if (o.isMesh) { o.userData.kind = o.material.name; o.material = MAT[o.material.name] || MAT.terrain; o.matrixAutoUpdate = false; o.updateMatrix(); } });
+    lmHide(g.scene, await LMP);
     grp.add(g.scene);
   }
   const om = grassify(orthoMaterial(name));
@@ -348,6 +349,53 @@ async function loadPiece(name) {
   }
   applyOrtho(grp);
   grp.updateMatrixWorld(true);
+  return grp;
+}
+
+// ---------- maamerkit: valokuvista mallinnetut rakennukset (maamerkit/maamerkit.json) ----------
+const LMP = fetch('maamerkit/maamerkit.json').then(r => r.ok ? r.json() : []).catch(() => []);
+function lmInside(x, z, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; }
+function lmHide(root, L) {   // piilota vanhan talon kolmiot maamerkin pohjan alta
+  if (!L.length) return;
+  root.updateMatrixWorld(true);
+  const v = new THREE.Vector3(), box = new THREE.Box3();
+  root.traverse(o => {
+    if (!o.isMesh || o.userData.kind !== 'building') return;
+    box.setFromObject(o);
+    for (const l of L) {
+      const b = l.bb;
+      if (box.max.x < b[0] || box.min.x > b[2] || box.max.z < b[1] || box.min.z > b[3]) continue;
+      const g = o.geometry, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count;
+      let hit = 0;
+      for (let t = 0; t + 2 < n; t += 3) {
+        let cx = 0, cz = 0;
+        for (let q = 0; q < 3; q++) { v.fromBufferAttribute(p, ix ? ix.getX(t + q) : t + q).applyMatrix4(o.matrixWorld); cx += v.x / 3; cz += v.z / 3; }
+        if (cx < b[0] || cx > b[2] || cz < b[1] || cz > b[3] || !lmInside(cx, cz, l.hide)) continue;
+        hit++;
+        if (ix) { const a = ix.getX(t); ix.setX(t + 1, a); ix.setX(t + 2, a); }
+        else { v.fromBufferAttribute(p, t); p.setXYZ(t + 1, v.x, v.y, v.z); p.setXYZ(t + 2, v.x, v.y, v.z); }
+      }
+      if (hit) { if (ix) ix.needsUpdate = true; else p.needsUpdate = true; }
+    }
+  });
+}
+async function lmBuild() {
+  const L = await LMP, grp = new THREE.Group(), tl = new THREE.TextureLoader();
+  for (const l of L) for (const m of l.meshes) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
+    g.setIndex(m.idx); g.computeVertexNormals();
+    const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, color: m.color || '#ffffff' });
+    if (m.tex) {
+      const t = tl.load('maamerkit/' + m.tex); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      t.wrapS = m.wrap === 'repeat' ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+      mat.map = t; mat.emissive.set('#ffffff'); mat.emissiveMap = t;   // valokuvassa on jo valo: osittain itsevalaiseva paivalla
+    }
+    const mesh = new THREE.Mesh(g, mat); mesh.userData.landmark = l.name; grp.add(mesh);
+    if (m.tex) mesh.onBeforeRender = () => { mat.emissiveIntensity = 0.32 * (1 - FACADE_U.uNight.value); };
+  }
+  scene.add(grp);
   return grp;
 }
 
@@ -1133,6 +1181,7 @@ async function start() {
     const cx = area[0] + (i + 0.5) * block - ORIGIN[0], cy = area[1] + (j + 0.5) * block - ORIGIN[1];
     blocks.set(`${i}_${j}`, { name: `b_${i}_${j}`, tiles, cx, cy });
   }
+  lmBuild();
   initTransit();
   requestAnimationFrame(tick);
   window.kartta = { TREES, seasonNow, WX, fetchWeather, showWeather, scene, camera, controls, buses, trains, tileObj, setView, shift: ms => { simOffset += ms; }, step: n => { for (let i = 0; i < n; i++) tick(performance.now()); } };
