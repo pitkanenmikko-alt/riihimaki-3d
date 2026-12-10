@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riihimäki 3D – kartta</title>
+<meta name="claude:search" content="Selaimessa pyöriteltävä low-poly 3D-kartta Riihimäen taajamasta: rakennukset laatikkoina, maasto, tiet, rata ja vedet avoimesta datasta. Bussit ja junat liikkuvat aikataulun mukaan nykyisellä kellonajalla, ja kulkuneuvoa klikkaamalla näkee linjan ja määränpään. Pikselöity tyyli muistuttaa pelimäistä kaupunkikarttaa.">
+<style>
+/* VOICE: rauhallinen kartta, jossa kaupunki itse on kuva; käyttöliittymä pysyy reunoilla ja hiljaisena
+   IDEA: pienoiskaupunki pöydällä, katsottuna ylhäältä vinosti – kuin pelilauta tai rautatiemallin maisema
+   PICTURE: koko ruudun WebGL-näkymä; liikkuvat bussit ja junat ovat ainoat kirkkaat värit
+   COLOUR and TYPE: taivaan vaalea sinivalkoinen, paneelit puolipeittävä valkoinen/tumma; Inter Tight + Inter
+   LAYOUT: otsikko ja kello vasemmalla ylhäällä, säätimet oikealla ylhäällä, tietokortti alhaalla, lähteet oikeassa alakulmassa */
+:root{color-scheme:light dark;--bg:light-dark(#dfe9ef,#141a20);--panel:light-dark(rgba(255,255,255,.86),rgba(22,28,34,.86));--ink:light-dark(#18222b,#e8eef2);--mute:light-dark(#53616c,#9fb0bc);--line:light-dark(rgba(20,40,60,.14),rgba(255,255,255,.14));--acc:#0b6e4f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif}
+#view{position:fixed;inset:0}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+.panel{position:fixed;background:var(--panel);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+#head{top:12px;left:12px;padding:10px 14px;max-width:min(360px,calc(100vw - 24px))}
+#head h1{margin:0;font:700 19px/1.15 "Inter Tight",Inter,sans-serif;letter-spacing:-.01em}
+#clock{display:flex;align-items:baseline;gap:8px;margin-top:4px;flex-wrap:wrap}
+#time{font:600 22px/1 "Inter Tight",Inter,sans-serif;font-variant-numeric:tabular-nums}
+#day{color:var(--mute);font-size:13px}
+#speed{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap}
+button{font:inherit;font-size:13px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:34px;cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#wx{left:12px;bottom:12px;padding:8px 12px;font-size:13px;line-height:1.35;max-width:260px}
+#wx b{font-size:20px;font-weight:700;margin-right:6px}#wx .s{opacity:.75;font-size:11px}
+@media(max-width:600px){#wx{bottom:auto;top:96px;font-size:12px}}
+#tools{top:12px;right:12px;padding:8px;display:flex;flex-direction:column;gap:4px}
+#tools button{text-align:left}
+#info{left:12px;bottom:12px;padding:12px 14px;width:min(340px,calc(100vw - 24px));display:none}
+#info.on{display:block}
+#info .ln{display:inline-grid;place-items:center;min-width:34px;height:28px;padding:0 6px;border-radius:6px;color:#fff;font:700 15px/1 "Inter Tight",Inter,sans-serif;margin-right:8px}
+#info h2{margin:0 0 6px;font:700 17px/1.2 "Inter Tight",Inter,sans-serif;display:flex;align-items:center}
+#info p{margin:2px 0;color:var(--mute);font-size:14px}
+#info .x{position:absolute;top:6px;right:6px;border:0;font-size:18px;min-height:30px;padding:2px 8px}
+#src{right:8px;bottom:8px;padding:6px 10px;font-size:11px;line-height:1.35;color:var(--mute);max-width:min(560px,calc(100vw - 16px));border-radius:8px}
+#src a{color:inherit}
+#load{top:50%;left:50%;transform:translate(-50%,-50%);padding:14px 18px;font-size:14px}
+#help{color:var(--mute);font-size:12px;margin-top:6px}
+@media(max-width:600px){#head h1{font-size:16px}#time{font-size:18px}#tools{top:auto;bottom:118px}#src{font-size:10px;max-width:calc(100vw - 16px)}#info{bottom:70px}#help{display:none}}
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="head" class="panel">
+  <h1>Riihimäki 3D – kartta</h1>
+  <div id="clock"><span id="time">--.--</span><span id="day"></span></div>
+  <div id="speed" role="group" aria-label="Kellon nopeus">
+    <button data-s="1" aria-pressed="true">Nyt</button><button data-s="10" aria-pressed="false">×10</button><button data-s="60" aria-pressed="false">×60</button>
+  </div>
+  <div id="help">Vedä: siirrä · oikea painike / Ctrl: kierrä · rulla: zoomaa · klikkaa bussia tai junaa</div>
+</div>
+<div id="tools" class="panel">
+  <button id="tOrtho" aria-pressed="true">Ilmakuva</button>
+<button id="tPix" aria-pressed="true">Pikselöinti</button>
+  <button id="tBus" aria-pressed="true">Bussit</button>
+  <button id="tTree" aria-pressed="true">Puut</button>
+<button id="tTrain" aria-pressed="true">Junat</button>
+<button id="tWx" aria-pressed="true">Sää</button>
+  <button id="tHome">Asemalle</button>
+</div>
+<div id="info" class="panel" aria-live="polite"><button class="x" aria-label="Sulje">×</button><h2 id="iTitle"></h2><div id="iBody"></div></div>
+<div id="wx" class="panel" aria-live="polite">Haetaan säätä…</div>
+<div id="load" class="panel">Ladataan karttaa…</div>
+<div id="src" class="panel">Sisältää Maanmittauslaitoksen Maastotietokannan 12/2026, korkeusmallin 2 m, ortokuvan ja laserkeilausaineiston 5 p (2023) aineistoa, CC BY 4.0 · Ilmakuva © Riihimäen kaupunki 2025 (ei-kaupallinen käyttö) · Julkisivut ja kerrosluvut: Ryhti-rakennustiedot, Syke, CC BY 4.0 · Puut ja pensaat: latvahuiput laserkeilausaineistosta; puulaji Metsäkeskuksen avoimesta metsävaratiedosta (CC BY 4.0) ja ilmakuvasta (likimääräinen) · LoD2-katot: 3DBAG roofer · Sää: Ilmatieteen laitos, CC BY 4.0 · Junat: <a href="https://www.digitraffic.fi/">Digitraffic</a> / Fintraffic, CC BY 4.0 (aikataulut ja reaaliaikaiset myöhästymiset) · Pysäkit: Fintraffic PETI GTFS · Bussit: R-liikenteen aikataulut 2026–2027, reitit johdettu tieverkosta (likimääräiset)</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPixelatedPass } from 'three/addons/postprocessing/RenderPixelatedPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+{
+const $ = id => document.getElementById(id);
+const loadEl = $('load');
+
+// ---------- ETRS-TM35FIN <-> WGS84 (JHS 154) ----------
+const A = 6378137, F = 1 / 298.257222101, K0 = 0.9996, L0 = 27 * Math.PI / 180, FE = 500000;
+const N_ = F / (2 - F), E_ = Math.sqrt(2 * F - F * F);
+const A1 = A / (1 + N_) * (1 + N_ ** 2 / 4 + N_ ** 4 / 64);
+const hf = [N_ / 2 - 2 / 3 * N_ ** 2 + 5 / 16 * N_ ** 3 + 41 / 180 * N_ ** 4, 13 / 48 * N_ ** 2 - 3 / 5 * N_ ** 3 + 557 / 1440 * N_ ** 4, 61 / 240 * N_ ** 3 - 103 / 140 * N_ ** 4, 49561 / 161280 * N_ ** 4];
+const hi = [N_ / 2 - 2 / 3 * N_ ** 2 + 37 / 96 * N_ ** 3 - 1 / 360 * N_ ** 4, 1 / 48 * N_ ** 2 + 1 / 15 * N_ ** 3 - 437 / 1440 * N_ ** 4, 17 / 480 * N_ ** 3 - 37 / 840 * N_ ** 4, 4397 / 161280 * N_ ** 4];
+function toTM(lat, lon) {
+  const p = lat * Math.PI / 180, l = lon * Math.PI / 180;
+  const Q = Math.asinh(Math.tan(p)) - E_ * Math.atanh(E_ * Math.sin(p));
+  const b = Math.atan(Math.sinh(Q));
+  const e0 = Math.atanh(Math.cos(b) * Math.sin(l - L0)), x0 = Math.asin(Math.sin(b) * Math.cosh(e0));
+  let x = x0, e = e0;
+  for (let i = 1; i <= 4; i++) { x += hf[i - 1] * Math.sin(2 * i * x0) * Math.cosh(2 * i * e0); e += hf[i - 1] * Math.cos(2 * i * x0) * Math.sinh(2 * i * e0); }
+  return [A1 * e * K0 + FE, A1 * x * K0];
+}
+function fromTM(E, N) {
+  const x = N / (A1 * K0), e = (E - FE) / (A1 * K0);
+  let xp = x, ep = e;
+  for (let i = 1; i <= 4; i++) { xp -= hi[i - 1] * Math.sin(2 * i * x) * Math.cosh(2 * i * e); ep -= hi[i - 1] * Math.cos(2 * i * x) * Math.sinh(2 * i * e); }
+  const b = Math.asin(Math.sin(xp) / Math.cosh(ep)), l = L0 + Math.asin(Math.tanh(ep) / Math.cos(b));
+  const Q = Math.asinh(Math.tan(b)); let Qp = Q;
+  for (let k = 0; k < 4; k++) Qp = Q + E_ * Math.atanh(E_ * Math.tanh(Qp));
+  return [Math.atan(Math.sinh(Qp)) * 180 / Math.PI, l * 180 / Math.PI];
+}
+
+// ---------- renderer, kamera ----------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const SKY = new THREE.Color('#cfe0ea');
+scene.background = SKY;
+scene.fog = new THREE.Fog(SKY, 3500, 9000);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 2, 30000);
+const hemi = new THREE.HemisphereLight('#eef4ff', '#5d6b50', 1.4);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff1dc', 2.0);
+sun.position.set(-0.55, 1, 0.35).multiplyScalar(1000);
+scene.add(sun);
+const controls = new MapControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.12;
+controls.maxPolarAngle = Math.PI * 0.46; controls.minDistance = 40; controls.maxDistance = 9000;
+controls.screenSpacePanning = false; controls.zoomToCursor = true;
+controls.listenToKeyEvents(window);
+
+let composer = null, pixOn = true;
+function setupComposer() {
+  composer = new EffectComposer(renderer);
+  const px = innerWidth < 700 ? 2 : 3;
+  const pass = new RenderPixelatedPass(px, scene, camera, { normalEdgeStrength: 0.25, depthEdgeStrength: 0.35 });
+  pass.normalMaterial.flatShading = true; pass.normalMaterial.needsUpdate = true;
+  composer.addPass(pass); composer.addPass(new OutputPass());
+}
+setupComposer();
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); setupComposer();
+});
+
+// ---------- materiaalit ----------
+const MAT = {
+  terrain: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+  water: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+  overlay: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+  building: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+};
+// Julkisivut shaderilla: varin alfa-tavu = ikkunakoodi (tyyli*64 + kerroskorkeus*8 + vaihe), ks. kartta_build.py style()
+const FACADE_U = { uNight: { value: 0 } };
+MAT.building.onBeforeCompile = sh => {
+  sh.uniforms.uNight = FACADE_U.uNight;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWK;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvWK = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vWK;
+uniform float uNight;
+float fh_(float i) { return i < 0.5 ? 2.6 : i < 1.5 ? 2.8 : i < 2.5 ? 3.0 : i < 3.5 ? 3.3 : i < 4.5 ? 3.6 : i < 5.5 ? 4.0 : i < 6.5 ? 4.5 : 5.0; }
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float boxAA(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+float winLit = 0.0;
+#ifdef USE_COLOR_ALPHA
+{
+  float code = floor(vColor.a * 255.0 + 0.5);
+  diffuseColor.a = 1.0;
+  vec3 fn = normalize(cross(dFdx(vWK), dFdy(vWK)));
+  if (code < 254.5 && abs(fn.y) < 0.3) {
+    float sty = floor(code / 64.0), fhi = mod(floor(code / 8.0), 8.0), ph = mod(code, 8.0) / 8.0;
+    float fh = fh_(fhi);
+    float yy = vWK.y / fh - ph;                 // kerroskoordinaatti; 0 = ensimmaisen kerroksen lattia
+    float fl = floor(yy), fy = fract(yy);
+    // sokkeli: alin ~0,5 m tummempi
+    if (yy < 0.0) diffuseColor.rgb *= 0.72;
+    if (sty > 0.5 && fl >= 0.0) {
+      vec2 tg = normalize(vec2(-fn.z, fn.x));
+      float u = dot(vWK.xz, tg);
+      float sp = sty < 1.5 ? 3.2 : sty < 2.5 ? 2.6 : 6.0;
+      float cu = u / sp, col = floor(cu), fu = fract(cu);
+      float wu = fwidth(cu), wy = fwidth(yy);
+      float x0 = sty < 1.5 ? 0.30 : sty < 2.5 ? 0.14 : 0.04, x1 = 1.0 - x0;
+      float y0 = sty < 2.5 ? 0.30 : 0.55, y1 = sty < 2.5 ? 0.78 : 0.82;
+      float m = boxAA(fu, x0, x1, wu) * boxAA(fy, y0, y1, wy);
+      m *= 1.0 - smoothstep(0.18, 0.4, max(wu, wy));        // kaukana ikkunat haipuvat pois (ei valkkumista)
+      float floorLine = (1.0 - boxAA(fy, 0.02, 0.98, wy)) * (1.0 - smoothstep(0.1, 0.3, wy));
+      diffuseColor.rgb *= 1.0 - 0.06 * floorLine;
+      vec3 glass = mix(vec3(0.16, 0.2, 0.25), vec3(0.32, 0.38, 0.44), step(0.6, fu + fy * 0.3));
+      diffuseColor.rgb = mix(diffuseColor.rgb, glass, m * 0.92);
+      float hsh = hash3(vec3(fl, col, code + floor(dot(vWK.xz, vec2(0.031, 0.027)))));
+      winLit = m * step(hsh, 0.42) * uNight;
+    }
+  }
+}
+#endif`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * winLit * 1.1;`);
+};
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshLambertMaterial({ color: '#5d7f52' }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -4; scene.add(ground);
+
+// ---------- data ----------
+let IDX, TR, ORIGIN;
+const loader = new GLTFLoader();
+const B64 = new Uint8Array(128); 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach((c, i) => B64[c.charCodeAt(0)] = i);
+function b64(s) {
+  s = s.replace(/[^A-Za-z0-9+/]/g, '');
+  const n = s.length, out = new Uint8Array(Math.floor(n * 3 / 4)); let o = 0;
+  for (let i = 0; i < n; i += 4) {
+    const a = B64[s.charCodeAt(i)], b = B64[s.charCodeAt(i + 1)], c = B64[s.charCodeAt(i + 2)] || 0, d = B64[s.charCodeAt(i + 3)] || 0;
+    const v = a << 18 | b << 12 | c << 6 | d;
+    out[o++] = v >> 16 & 255; if (i + 2 < n) out[o++] = v >> 8 & 255; if (i + 3 < n) out[o++] = v & 255;
+  }
+  return out.buffer.slice(0, o);
+}
+// ---------- ilmakuva maastossa (Riihimaen kaupunki 2025) ----------
+let orthoOn = true;
+const texLoader = new THREE.TextureLoader();
+function orthoMaterial(name) {
+  const [kind, i, j] = name.split('_'), far = kind === 'b';
+  const tex = texLoader.load(`tex/${far ? 'f' : 'n'}_${i}_${j}.webp`);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const m = new THREE.MeshLambertMaterial({ map: tex, flatShading: true });
+  const bx = IDX.area[0] + i * IDX.block - ORIGIN[0], by = IDX.area[1] + j * IDX.block - ORIGIN[1], bs = IDX.block;
+  const uBlk = { value: new THREE.Vector3(bx, by, bs) };   // uniformi: kaikki lohkot jakavat saman shaderin
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uBlk = uBlk;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uBlk;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+      { vec4 wq = modelMatrix * vec4(position, 1.0); vMapUv = vec2((wq.x - uBlk.x) / uBlk.z, (-wq.z - uBlk.y) / uBlk.z); }`);
+  };
+  m.customProgramCacheKey = () => 'ortho';
+  m.defines = { USE_UV: '' };
+  m.userData.uBlk = uBlk;
+  return m;
+}
+// ---------- keskustan tarkka ilmakuva: 250 m lohkot, 25 cm (m_) ja ytimessa 12 cm (h_) ----------
+const PIECES = fetch('pieces.json').then(r => r.json());
+const DETP = fetch('tex/detail.json').then(r => r.ok ? r.json() : null).then(d => { if (d) d.hiSet = new Set(d.hi); return d; }).catch(() => null);
+const DETAIL = new Set();   // {mat, q:[{key, cx, cy, hasM, hasH, level, want, tex}]}
+const NOTEX = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); NOTEX.needsUpdate = true;
+function detailMaterial(base, E0, N0, DET) {
+  const m = new THREE.MeshLambertMaterial({ map: base.map, flatShading: true });
+  const u = { uBlk: base.userData.uBlk, uSq: { value: new THREE.Vector2(E0 - ORIGIN[0], N0 - ORIGIN[1]) },
+    uHas: { value: new THREE.Vector4(0, 0, 0, 0) }, uD: [0, 1, 2, 3].map(() => ({ value: NOTEX })) };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uBlk = u.uBlk; sh.uniforms.uSq = u.uSq; sh.uniforms.uHas = u.uHas;
+    u.uD.forEach((d, k) => sh.uniforms['uD' + k] = d);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uBlk;\nvarying vec2 vWq;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+      { vec4 wq = modelMatrix * vec4(position, 1.0); vMapUv = vec2((wq.x - uBlk.x) / uBlk.z, (-wq.z - uBlk.y) / uBlk.z); vWq = vec2(wq.x, -wq.z); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vWq; uniform vec2 uSq; uniform vec4 uHas; uniform sampler2D uD0, uD1, uD2, uD3;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 q = (vWq - uSq) / ${DET.S.toFixed(1)}; vec2 gx = dFdx(q), gy = dFdy(q);
+        vec2 f = clamp(fract(q), 0.0005, 0.9995);
+        if (q.x >= 0.0 && q.y >= 0.0 && q.x < 2.0 && q.y < 2.0) {
+          int k = int(q.x) + 2 * int(q.y); vec4 c = vec4(0.0); float h = 0.0;
+          if (k == 0) { c = textureGrad(uD0, f, gx, gy); h = uHas.x; }
+          else if (k == 1) { c = textureGrad(uD1, f, gx, gy); h = uHas.y; }
+          else if (k == 2) { c = textureGrad(uD2, f, gx, gy); h = uHas.z; }
+          else { c = textureGrad(uD3, f, gx, gy); h = uHas.w; }
+          if (h > 0.5) diffuseColor.rgb = c.rgb;
+        } }`);
+  };
+  m.customProgramCacheKey = () => 'orthoDet';
+  m.defines = { USE_UV: '' };
+  const inR = (x, y, r) => r[0] <= x && x + DET.S <= r[2] && r[1] <= y && y + DET.S <= r[3];
+  const q = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => {
+    const x = E0 + a * DET.S, y = N0 + b * DET.S;
+    return { key: `${x / DET.S}_${y / DET.S}`, cx: x + DET.S / 2 - ORIGIN[0], cy: y + DET.S / 2 - ORIGIN[1],
+      hasM: inR(x, y, DET.mid), hasH: DET.hiSet.has(`${x / DET.S}_${y / DET.S}`), level: 0, want: 0, tex: null };
+  });
+  return { mat: m, u, q };
+}
+let detLoads = 0;
+function updateDetail() {
+  if (!orthoOn) return;
+  const [tx, ty] = ground2D();
+  const h = Math.max(0, camera.position.y - controls.target.y);
+  const cx = camera.position.x, cy = -camera.position.z;
+  for (const r of DETAIL) {
+    r.q.forEach((q, k) => {
+      const d = Math.min(Math.hypot(q.cx - tx, q.cy - ty), Math.hypot(q.cx - cx, q.cy - cy) + h * 0.3);
+      const lv = q.hasH && d < 420 && h < 550 ? 2 : q.hasM && d < 1100 && h < 1600 ? 1 : 0;
+      if (lv === q.want) return;
+      q.want = lv;
+      if (lv === 0) { if (q.tex) q.tex.dispose(); q.tex = null; q.level = 0; r.u.uHas.value.setComponent(k, 0); r.u.uD[k].value = NOTEX; return; }
+      detLoads++;
+      texLoader.load(`tex/${lv === 2 ? 'h' : 'm'}_${q.key}.webp`, t => {
+        detLoads--;
+        if (q.want !== lv || !DETAIL.has(r)) { t.dispose(); return; }
+        t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+        if (q.tex) q.tex.dispose();
+        q.tex = t; q.level = lv; r.u.uD[k].value = t; r.u.uHas.value.setComponent(k, 1);
+      }, undefined, () => { detLoads--; });
+    });
+  }
+}
+function dropDetail(obj) {
+  for (const r of obj.userData.det || []) { DETAIL.delete(r); r.q.forEach(q => q.tex && q.tex.dispose()); r.mat.dispose(); }
+}
+function applyOrtho(obj) {
+  obj.traverse(o => {
+    if (!o.isMesh || !o.userData.kind) return;
+    const k = o.userData.kind;
+    if (k === 'terrain') o.material = orthoOn ? o.userData.orthoMat : MAT.terrain;
+    else if (k === 'water' || k === 'overlay') o.visible = !orthoOn;
+  });
+}
+async function loadPiece(name) {
+  const n = (await PIECES)[name] || 0;
+  const grp = new THREE.Group();   // d_*: 4 GLB-tiedostoa per 1 km pala
+  const bufs = await Promise.all([...Array(n).keys()].map(k => fetch(`tiles/${name}_${k}.glb`).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); })));
+  for (const buf of bufs) {
+    const g = await loader.parseAsync(buf, '');
+    g.scene.traverse(o => { if (o.isMesh) { o.userData.kind = o.material.name; o.material = MAT[o.material.name] || MAT.terrain; o.matrixAutoUpdate = false; o.updateMatrix(); } });
+    grp.add(g.scene);
+  }
+  const om = grassify(orthoMaterial(name));
+  grp.traverse(o => { if (o.isMesh && o.userData.kind === 'terrain') o.userData.orthoMat = om; });
+  grp.userData.orthoMat = om;
+  const DET = name[0] === 'd' ? await DETP : null;
+  if (DET) {
+    grp.updateMatrixWorld(true);
+    grp.userData.det = [];
+    const box = new THREE.Box3();
+    grp.traverse(o => {
+      if (!o.isMesh || o.userData.kind !== 'terrain') return;
+      box.setFromObject(o);
+      const E0 = Math.round((box.min.x + ORIGIN[0]) / 500) * 500, N0 = Math.round((-box.max.z + ORIGIN[1]) / 500) * 500;
+      if (Math.abs(box.max.x - box.min.x - 500) > 30) return;
+      if (E0 + 500 <= DET.mid[0] || E0 >= DET.mid[2] || N0 + 500 <= DET.mid[1] || N0 >= DET.mid[3]) return;
+      const r = detailMaterial(om, E0, N0, DET); grassify(r.mat);
+      o.userData.orthoMat = r.mat; grp.userData.det.push(r); DETAIL.add(r);
+    });
+  }
+  applyOrtho(grp);
+  grp.updateMatrixWorld(true);
+  return grp;
+}
+
+// ---------- palojen hallinta (LOD) ----------
+const blocks = new Map();   // "i_j" -> {obj, tiles:[names], tObjs: Map, state}
+const tileObj = new Map(), pending = new Set();
+let queue = [], active = 0, loadedBytes = 0;
+function want(name, prio) { if (!tileObj.has(name) && !pending.has(name)) { const q = queue.find(q => q.name === name); if (q) q.prio = Math.min(q.prio, prio); else queue.push({ name, prio }); } }
+function pump() {
+  queue.sort((a, b) => a.prio - b.prio);
+  while (active < 4 && queue.length) {
+    const { name } = queue.shift(); active++; pending.add(name);
+    loadPiece(name).then(o => { tileObj.set(name, o); o.visible = false; scene.add(o); })
+      .catch(e => console.warn(e)).finally(() => { active--; pending.delete(name); pump(); });
+  }
+}
+function ground2D() { const t = controls.target; return [t.x, -t.z]; }
+function updateLOD() {
+  if (!IDX) return;
+  const [tx, ty] = ground2D();
+  const h = Math.max(50, camera.position.y - controls.target.y);
+  const dist = camera.position.distanceTo(controls.target);
+  const near = Math.min(2600, 700 + dist * 0.9);
+  const cx = camera.position.x, cy = -camera.position.z;
+  queue = [];
+  for (const [key, b] of blocks) {
+    const dT = Math.hypot(b.cx - tx, b.cy - ty), dC = Math.hypot(b.cx - cx, b.cy - cy);
+    const d = Math.min(dT, dC + h * 0.3);
+    const detail = d < near;
+    want(b.name, d);
+    if (detail) b.tiles.forEach(t => want(t, d - 1000));
+    const tilesReady = b.tiles.every(t => tileObj.has(t));
+    const showTiles = detail && tilesReady;
+    const bo = tileObj.get(b.name);
+    if (bo) bo.visible = !showTiles;
+    for (const t of b.tiles) {
+      const o = tileObj.get(t); if (!o) continue;
+      o.visible = showTiles || (!bo && detail);
+      if (!detail && d > near * 1.7) { scene.remove(o); o.traverse(m => m.geometry && m.geometry.dispose()); const om = o.userData.orthoMat; if (om) { om.map.dispose(); om.dispose(); } dropDetail(o); tileObj.delete(t); }
+    }
+  }
+  pump();
+  updateDetail();
+  updateTrees();
+  const nT = [...tileObj.keys()].filter(k => k[0] === 'd').length;
+  if (loadEl.style.display !== 'none') {
+    const nb = [...tileObj.keys()].filter(k => k[0] === 'b').length;
+    loadEl.textContent = `Ladataan karttaa… ${nb}/${blocks.size} aluepalaa, ${nT} lähipalaa`;
+    if (nb >= blocks.size * 0.6 && !pending.size) loadEl.style.display = 'none';
+  }
+}
+
+const TREE_TXT = false, TREE_RMAX = 2000;
+// ---------- puut ja pensaat: laserkeilauksen latvahuiput; laji Metsakeskuksen hilasta / ilmakuvasta ----------
+const TREES = { on: true, meta: null, blk: new Map(), season: null };
+fetch('trees/trees.json').then(r => r.json()).then(m => { TREES.meta = m; }).catch(() => {});
+const TREE_GEO = (() => {
+  const sp = [new THREE.ConeGeometry(1, 0.7, 7, 1, true).translate(0, 0.47, 0),          // kuusi: kaksi kerrosta
+              new THREE.ConeGeometry(0.62, 0.52, 7, 1, true).translate(0, 0.74, 0)];
+  const pine = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.26, 1).translate(0, 0.76, 0);  // manty: latva ylhaalla
+  const dec = new THREE.IcosahedronGeometry(1, 1).scale(1, 0.37, 1).translate(0, 0.63, 0);   // lehtipuu
+  return [mergeGeometries(sp), pine, dec];
+})();
+const SHRUB_GEO = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.5, 1).translate(0, 0.5, 0);
+const TRUNK_GEO = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true).translate(0, 0.5, 0);
+const TRUNK_H = [0.16, 0.56, 0.3];
+const TREE_BASE = ['#2c4a2e', '#4a6334', '#5f8c37'].map(c => new THREE.Color(c));   // kuusi, manty, lehtipuu
+const TREE_ALT = ['#35553a', '#56693a', '#7fa046'].map(c => new THREE.Color(c));
+const SPRING = [new THREE.Color('#8fbf4f'), new THREE.Color('#a9cf63')];
+// ruska: enimmakseen keltaisia koivuja, osa vielä vihreitä, harvoja oransseja/punaisia (haapa, pihlaja)
+const RUSKA = ['#c9a43a', '#c9a43a', '#bfa23e', '#d0ad45', '#b4a646', '#a7a245', '#8f9a42', '#7a8f3c', '#c98a34', '#a8502e'].map(c => new THREE.Color(c));
+const BARE = [new THREE.Color('#6d6257'), new THREE.Color('#7a6f63')];
+const SHRUB_C = [new THREE.Color('#4c7a34'), new THREE.Color('#5f8a3b')];
+// lumi havuissa: ylospain osoittavat pinnat valkoisiksi (uSnow 0..1)
+const SNOW_U = { value: 0 };
+function snowy(m, k) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uSnow = SNOW_U;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSnW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSnW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying vec3 vSnW;')
+      .replace('#include <emissivemap_fragment>', `{ vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        float up = dot(normal, upV);
+        float patchy = fract(sin(dot(floor(vSnW * vec3(1.3, 2.2, 1.3)), vec3(12.99, 78.23, 37.72))) * 43758.55);
+        float s = smoothstep(0.25, 0.7, up) * smoothstep(0.25, 0.65, patchy + up * 0.4) * uSnow * ${k.toFixed(2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.97), s); }
+      #include <emissivemap_fragment>`);
+  };
+  return m;
+}
+const TREE_MAT = snowy(new THREE.MeshLambertMaterial({ flatShading: true }), 0.7);            // havupuut
+const DEC_MAT = snowy(new THREE.MeshLambertMaterial({ flatShading: true, alphaHash: true }), 0.25);  // lehtipuut + pensaat (paljaana lapikuultava)
+const TRUNK_MAT = new THREE.MeshLambertMaterial({ color: '#5b4a3c', flatShading: true });
+// vuodenaika kellon mukaan (Helsingin paiva) + lumi saasta
+function seasonNow() {
+  const ms = Date.now() + simOffset, p = helsinki(ms).iso.split('-').map(Number);
+  const d = Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - Date.UTC(p[0], 0, 1)) / 864e5);
+  let s = d < 110 ? 'talvi' : d < 145 ? 'kevät' : d < 255 ? 'kesä' : d < 293 ? 'ruska' : d < 318 ? 'myöhäissyksy' : 'talvi';
+  let snow = (d < 85 || d >= 335) ? 1 : (s === 'talvi') ? 0.5 : 0;
+  if (typeof WX !== 'undefined' && WX.ok && isFinite(WX.t)) { if (WX.t > 4) snow *= 0.3; else if (WX.t < -1 && s === 'talvi') snow = Math.max(snow, 0.8); }
+  return { s, snow };
+}
+function decColor(col, rnd, cg, s) {
+  if (s === 'kesä') return col.copy(TREE_BASE[2]).lerp(TREE_ALT[2], rnd);
+  if (s === 'kevät') return col.copy(SPRING[0]).lerp(SPRING[1], rnd);
+  if (s === 'ruska') return col.copy(RUSKA[Math.floor(rnd * RUSKA.length) % RUSKA.length]);
+  return col.copy(BARE[0]).lerp(BARE[1], rnd);
+}
+function colorBlock(b, se) {
+  const col = new THREE.Color();
+  for (const [s, m] of b.ms.entries()) {
+    if (!m) continue;
+    const a = b.attr[s];
+    for (let k = 0; k < m.count; k++) {
+      const rnd = a.rnd[k], L = a.L[k], gx = a.gx[k];
+      if (s === 2) decColor(col, rnd, gx, se.s); else col.copy(TREE_BASE[s]).lerp(TREE_ALT[s], rnd);
+      col.multiplyScalar(0.62 + 0.95 * L);
+      if (s !== 2 || se.s === 'kesä') { col.g *= 1 + gx * 0.6; col.r *= 1 - gx * 0.4; }
+      m.setColorAt(k, col);
+    }
+    m.instanceColor.needsUpdate = true;
+  }
+  if (b.shrub) {
+    const m = b.shrub, a = b.shrubRnd;
+    for (let k = 0; k < m.count; k++) {
+      if (se.s === 'kesä') col.copy(SHRUB_C[0]).lerp(SHRUB_C[1], a[k]); else decColor(col, a[k], 0, se.s);
+      m.setColorAt(k, col);
+    }
+    m.instanceColor.needsUpdate = true;
+  }
+}
+async function treeFile(k, key) {
+  const r = await fetch(`trees/${k}_${key}.${TREE_TXT ? 'txt' : 'bin'}`); if (!r.ok) throw new Error('puut ' + key);
+  return TREE_TXT ? b64(await r.text()) : r.arrayBuffer();
+}
+async function loadTreeBlock(key) {
+  const buf = await treeFile('t', key), dv = new DataView(buf), n = buf.byteLength / 12;
+  const [i, j] = key.split('_').map(Number);
+  const bx = IDX.area[0] + i * IDX.block - ORIGIN[0], by = IDX.area[1] + j * IDX.block - ORIGIN[1];
+  const cnt = [0, 0, 0];
+  for (let k = 0; k < n; k++) cnt[dv.getUint8(k * 12 + 8)]++;
+  const grp = new THREE.Group();
+  const ms = cnt.map((c, s) => { if (!c) return null; const m = new THREE.InstancedMesh(TREE_GEO[s], s === 2 ? DEC_MAT : TREE_MAT, c); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c * 3), 3); grp.add(m); return m; });
+  const attr = cnt.map(c => ({ rnd: new Float32Array(c), L: new Float32Array(c), gx: new Float32Array(c) }));
+  const trunk = new THREE.InstancedMesh(TRUNK_GEO, TRUNK_MAT, n); grp.add(trunk);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const at = [0, 0, 0];
+  for (let k = 0; k < n; k++) {
+    const o = k * 12;
+    const x = bx + dv.getUint16(o, true) / 10, y = by + dv.getUint16(o + 2, true) / 10, z = dv.getInt16(o + 4, true) / 10;
+    const h = dv.getUint8(o + 6) / 5, rr = dv.getUint8(o + 7) / 10, s = dv.getUint8(o + 8);
+    const rnd = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+    q.setFromAxisAngle(up, rnd * 6.2832);
+    p.set(x, z - 0.4, -y);
+    sc.set(rr * (0.92 + 0.16 * rnd), h + 0.4, rr * (1.08 - 0.16 * rnd));
+    m4.compose(p, q, sc); ms[s].setMatrixAt(at[s], m4);
+    const cr = dv.getUint8(o + 9), cg = dv.getUint8(o + 10), cb = dv.getUint8(o + 11), sum = Math.max(30, cr + cg + cb);
+    attr[s].rnd[at[s]] = rnd; attr[s].L[at[s]] = Math.min(0.62, sum / 765); attr[s].gx[at[s]] = (2 * cg - cr - cb) / sum - 0.17;
+    at[s]++;
+    const tr = 0.1 + h * 0.011;
+    sc.set(tr, h * TRUNK_H[s] + 0.5, tr); m4.compose(p, q, sc); trunk.setMatrixAt(k, m4);
+  }
+  const b = { grp, ms, attr, shrub: null, shrubRnd: null };
+  const ns = TREES.meta.shrubs && TREES.meta.shrubs[key];
+  if (ns) {
+    const sb = await treeFile('s', key), sd = new DataView(sb), m = sb.byteLength / 8;
+    const sm = new THREE.InstancedMesh(SHRUB_GEO, DEC_MAT, m); sm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m * 3), 3);
+    const sr = new Float32Array(m);
+    for (let k = 0; k < m; k++) {
+      const o = k * 8;
+      const x = bx + sd.getUint16(o, true) / 10, y = by + sd.getUint16(o + 2, true) / 10, z = sd.getInt16(o + 4, true) / 10;
+      const h = sd.getUint8(o + 6) / 20, rr = sd.getUint8(o + 7) / 10;
+      const rnd = Math.abs(Math.sin(x * 7.13 + y * 31.7) * 9137.3) % 1; sr[k] = rnd;
+      q.setFromAxisAngle(up, rnd * 6.2832); p.set(x, z - 0.15, -y); sc.set(rr, h + 0.15, rr * (0.8 + 0.4 * rnd));
+      m4.compose(p, q, sc); sm.setMatrixAt(k, m4);
+    }
+    grp.add(sm); b.shrub = sm; b.shrubRnd = sr;
+  }
+  colorBlock(b, TREES.season || seasonNow());
+  for (const m of grp.children) { m.computeBoundingSphere(); m.matrixAutoUpdate = false; }
+  return b;
+}
+function dropTrees(b) { if (b.grp) { scene.remove(b.grp); b.grp.children.forEach(m => m.dispose()); } }
+function applySeason() {
+  const se = seasonNow(), old = TREES.season;
+  SNOW_U.value += (se.snow - SNOW_U.value) * 0.2;
+  if (old && old.s === se.s) return;
+  TREES.season = se;
+  const bare = se.s === 'talvi' || se.s === 'myöhäissyksy';
+  DEC_MAT.opacity = bare ? 0.42 : 1; DEC_MAT.needsUpdate = true;
+  for (const b of TREES.blk.values()) if (b.data) colorBlock(b.data, se);
+}
+function updateTrees() {
+  if (!TREES.meta || !IDX) return;
+  applySeason();
+  const [tx, ty] = ground2D();
+  const dist = camera.position.distanceTo(controls.target);
+  const R = Math.min(innerWidth < 700 ? 1100 : TREE_RMAX, 800 + dist * 0.7), vis = TREES.on && dist < 3200;
+  for (const key in TREES.meta.blocks) {
+    const [i, j] = key.split('_').map(Number);
+    const cx = IDX.area[0] + (i + 0.5) * IDX.block - ORIGIN[0], cy = IDX.area[1] + (j + 0.5) * IDX.block - ORIGIN[1];
+    const d = Math.max(0, Math.hypot(cx - tx, cy - ty) - IDX.block * 0.7);
+    let b = TREES.blk.get(key);
+    if (vis && d < R) {
+      if (!b) {
+        b = { grp: null, data: null, show: true }; TREES.blk.set(key, b);
+        loadTreeBlock(key).then(dt => { b.grp = dt.grp; b.data = dt; if (TREES.blk.get(key) !== b) { dropTrees(b); return; } scene.add(dt.grp); dt.grp.visible = TREES.on && b.show; })
+          .catch(e => { console.warn(e); TREES.blk.delete(key); });
+      }
+      b.show = true;
+    } else if (b) {
+      b.show = false;
+      if (d > R * 1.5 + 500) { dropTrees(b); TREES.blk.delete(key); }
+    }
+    if (b && b.grp) b.grp.visible = TREES.on && b.show;
+  }
+}
+// ---------- ruohokuviointi: vihreat alueet ilmakuvassa (nurmet, pellot, niityt) lahinakymassa ----------
+function grassify(m) {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGrW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGrW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vGrW;
+      float gh_(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gn_(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gh_(i), gh_(i + vec2(1, 0)), f.x), mix(gh_(i + vec2(0, 1)), gh_(i + 1.0), f.x), f.y); }`)
+      .replace('#include <emissivemap_fragment>', `{ vec3 c = diffuseColor.rgb;
+        float gr = smoothstep(0.004, 0.03, c.g - max(c.r, c.b) * 0.95) * (1.0 - smoothstep(0.25, 0.4, c.g));
+        float fw = length(fwidth(vGrW));
+        float near = 1.0 - smoothstep(0.05, 0.22, fw);
+        if (gr * near > 0.001) {
+          vec2 p = vGrW;
+          float blades = gh_(floor(p * vec2(14.0, 5.0) + floor(p.yx * 3.0))) * 0.55 + gn_(p * 2.2) * 0.3 + gn_(p * 0.35) * 0.15;
+          float tuft = smoothstep(0.55, 0.85, gn_(p * 1.3 + 7.0));
+          vec3 g2 = c * (0.78 + 0.45 * blades);
+          g2 = mix(g2, g2 * vec3(1.06, 1.1, 0.85), tuft * 0.5);
+          diffuseColor.rgb = mix(c, g2, gr * near);
+        } }
+      #include <emissivemap_fragment>`);
+  };
+  return m;
+}
+
+// ---------- aika ----------
+const fmt = new Intl.DateTimeFormat('fi-FI', { timeZone: 'Europe/Helsinki', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23' });
+let simOffset = 0, speed = 1, lastReal = performance.now();
+function helsinki(ms) {
+  const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  const sec = +p.hour * 3600 + +p.minute * 60 + +p.second + (ms % 1000) / 1000;
+  return { iso: `${p.year}-${p.month}-${p.day}`, sec, wd: p.weekday, hm: `${p.hour}.${p.minute}` };
+}
+const WDAY = { ma: 1, ti: 2, ke: 3, to: 4, pe: 5, la: 6, su: 0 };
+function dayType(iso, wdName) {
+  const sp = TR.special[iso];
+  const w = WDAY[wdName.replace('.', '').toLowerCase()] ?? new Date(iso + 'T12:00:00').getDay();
+  const train = w === 6 ? 'sat' : w === 0 ? 'sun' : 'wd';
+  let bus = sp || train;
+  const sch = bus === 'wd' && !TR.schoolOff.some(([a, b]) => iso >= a && iso <= b);
+  return { bus, sch, train: sp === 'sun' ? 'sun' : sp === 'sat' || sp === 'sat13' ? 'sat' : train };
+}
+function prevIso(iso) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+function wdOf(iso) { return ['su', 'ma', 'ti', 'ke', 'to', 'pe', 'la'][new Date(iso + 'T12:00:00Z').getUTCDay()]; }
+
+// ---------- reitit ----------
+// raidereitin "piikit": reitti ajaa aseman ohi sivuraiteelle ja palaa takaisin (juna kaantyisi ympari).
+// Kun suunta kaantyy yli 150 astetta, leikataan meno- ja paluuosuus pois ja jatketaan rinnakkaiselta raiteelta.
+function despike(f) {
+  let pts = []; for (let i = 0; i < f.length; i += 3) pts.push([f[i], f[i + 1], f[i + 2]]);
+  const D2 = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const dir = (i, j) => { const dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], L = Math.hypot(dx, dy) || 1; return [dx / L, dy / L]; };
+  const back = (i, d) => { let j = i, acc = 0; while (j > 0 && acc < d) { acc += D2(pts[j], pts[j - 1]); j--; } return j; };
+  const fwd = (i, d) => { let j = i, acc = 0; while (j < pts.length - 1 && acc < d) { acc += D2(pts[j + 1], pts[j]); j++; } return j; };
+  let start = 1;
+  for (let guard = 0; guard < 20; guard++) {
+    // kaannos yli ~110 astetta 40 metrissa: raide ei kaanny nain jyrkasti, kyse on peruutuksesta
+    let r = -1;
+    for (let i = start; i < pts.length - 1; i++) {
+      const a = back(i, 20), c = fwd(i, 20); if (a === i || c === i) continue;
+      const u = dir(a, i), w = dir(i, c);
+      if (u[0] * w[0] + u[1] * w[1] < -0.3) { r = i; break; }
+    }
+    if (r < 0) break;
+    // menoosuuden varhaisin piste, jonka lahelle (60 m) paluuosuus tulee: siita oikaistaan
+    let best = null; const jmax = fwd(r, 1500);
+    for (let j = r + 1; j <= jmax; j++) for (let i = 0; i < r - 1; i++) {
+      const d = D2(pts[j], pts[i]);
+      if (d < 60 && (!best || i < best[0] || (i === best[0] && d < best[2]))) { best = [i, j, d]; break; }
+    }
+    if (!best) { start = r + 1; continue; }
+    const [i, j, d] = best, DD = Math.max(40, 3 * d), i2 = back(i, DD), j2 = fwd(j, DD);
+    const P0 = pts[i2], P1 = pts[j2];
+    const t0 = i2 > 0 ? dir(back(i2, 20), i2) : dir(i2, i), t1 = j2 < pts.length - 1 ? dir(j2, fwd(j2, 20)) : dir(j, j2);
+    const C = D2(P0, P1), n = Math.max(2, Math.floor(C / 10)), mid = [];
+    for (let k = 1; k < n; k++) {   // sujuva kaari (Hermite) rinnakkaiselle raiteelle
+      const t = k / n, h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2;
+      mid.push([h00 * P0[0] + h10 * C * t0[0] + h01 * P1[0] + h11 * C * t1[0], h00 * P0[1] + h10 * C * t0[1] + h01 * P1[1] + h11 * C * t1[1], P0[2] + (P1[2] - P0[2]) * t]);
+    }
+    pts = pts.slice(0, i2 + 1).concat(mid, pts.slice(j2));
+    start = 1;
+  }
+  return pts.flat();
+}
+class Path {
+  constructor(flat) {
+    const n = flat.length / 3; this.p = new Float32Array(n * 3); this.s = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      this.p[i * 3] = flat[i * 3]; this.p[i * 3 + 1] = flat[i * 3 + 2]; this.p[i * 3 + 2] = -flat[i * 3 + 1];
+      if (i) this.s[i] = this.s[i - 1] + Math.hypot(flat[i * 3] - flat[i * 3 - 3], flat[i * 3 + 1] - flat[i * 3 - 2]);
+    }
+    this.len = this.s[n - 1]; this.n = n;
+  }
+  at(s, out, dir) {
+    s = Math.max(0, Math.min(this.len, s));
+    let lo = 0, hi = this.n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (this.s[m] <= s) lo = m; else hi = m; }
+    const f = (s - this.s[lo]) / Math.max(1e-6, this.s[hi] - this.s[lo]), p = this.p;
+    out.set(p[lo * 3] + (p[hi * 3] - p[lo * 3]) * f, p[lo * 3 + 1] + (p[hi * 3 + 1] - p[lo * 3 + 1]) * f, p[lo * 3 + 2] + (p[hi * 3 + 2] - p[lo * 3 + 2]) * f);
+    if (dir) dir.set(p[hi * 3] - p[lo * 3], p[hi * 3 + 1] - p[lo * 3 + 1], p[hi * 3 + 2] - p[lo * 3 + 2]).normalize();
+    return out;
+  }
+}
+const LINE_COL = { '1': '#e4572e', '2': '#2a7de1', '3': '#8a4fd0', '4': '#16a37f', '5': '#d4a017', '7': '#c2185b', '8': '#00838f', '10': '#6d4c41' };
+const TRAIN_COL = { HL: '#7b2f9e', HV: '#7b2f9e', IC: '#1f7a3f', S: '#c62828', PYO: '#1f3f7a', T: '#6b4a32' };
+const WAGON_COL = ['#7a5238', '#5f6b73', '#8c3b2e', '#4f6a52', '#9a8a6a', '#3f5a7a'];
+function label(text, col) {
+  const c = document.createElement('canvas'); c.width = 96; c.height = 48;
+  const g = c.getContext('2d');
+  g.fillStyle = col; g.beginPath(); g.roundRect(4, 4, 88, 40, 10); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 3; g.stroke();
+  g.fillStyle = '#fff'; g.font = `700 ${text.length > 3 ? 20 : 26}px Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 48, 25);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, sizeAttenuation: false, depthTest: false }));
+  s.scale.set(0.044, 0.022, 1); s.renderOrder = 10; s.center.set(0.5, -0.3);
+  return s;
+}
+const vehicles = new THREE.Group(); scene.add(vehicles);
+const busGroup = new THREE.Group(), trainGroup = new THREE.Group(); vehicles.add(busGroup, trainGroup);
+const boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0);
+const bodyMat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const winMat = new THREE.MeshLambertMaterial({ color: '#2a3440' });
+const roofMat = new THREE.MeshLambertMaterial({ color: '#eef1f3' });
+function makeBus(col) {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(boxGeo, bodyMat(col)); b.scale.set(12, 2.4, 2.55); b.position.y = 0.35; g.add(b);
+  const w = new THREE.Mesh(boxGeo, winMat); w.scale.set(11.2, 0.9, 2.6); w.position.y = 1.55; g.add(w);
+  const r = new THREE.Mesh(boxGeo, roofMat); r.scale.set(11.6, 0.4, 2.45); r.position.y = 3.0; g.add(r);
+  return g;
+}
+function makeWagon(col, loco) {   // tavarajunan veturi / vaunu
+  const g = new THREE.Group();
+  if (loco) {
+    const b = new THREE.Mesh(boxGeo, bodyMat('#c8102e')); b.scale.set(20, 3.8, 3.0); b.position.y = 0.6; g.add(b);
+    const w = new THREE.Mesh(boxGeo, winMat); w.scale.set(20.1, 0.7, 3.05); w.position.y = 3.2; g.add(w);
+  } else {
+    const b = new THREE.Mesh(boxGeo, bodyMat(col)); b.scale.set(23, 3.0, 2.9); b.position.y = 0.7; g.add(b);
+    const f = new THREE.Mesh(boxGeo, winMat); f.scale.set(24, 0.5, 2.6); f.position.y = 0.3; g.add(f);
+  }
+  return g;
+}
+function makeCar(col) {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(boxGeo, roofMat); b.scale.set(25, 3.6, 3.1); b.position.y = 0.5; g.add(b);
+  const s = new THREE.Mesh(boxGeo, bodyMat(col)); s.scale.set(25.05, 0.9, 3.15); s.position.y = 0.9; g.add(s);
+  const w = new THREE.Mesh(boxGeo, winMat); w.scale.set(23, 0.8, 3.16); w.position.y = 2.3; g.add(w);
+  return g;
+}
+
+let BUS = [], SEGS = {}, buses = new Map(), trains = new Map(), busOn = true, trainOn = true, selected = null;
+function initTransit() {
+  BUS = TR.bus.map(b => ({ ...b, P: new Path(b.path) }));
+  for (const [k, v] of Object.entries(TR.segs)) SEGS[k] = new Path(v);
+}
+const tmpV = new THREE.Vector3(), tmpD = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+function busState(b, t0, tsec) {
+  const tp = b.tp, rel = (tsec - t0) / 60;
+  if (rel < -2 || rel > tp[tp.length - 1][0] + 1) return null;
+  if (rel <= tp[0][0]) return { s: 0, next: tp[0] };
+  if (rel >= tp[tp.length - 1][0]) return { s: tp[tp.length - 1][1], next: null };
+  for (let k = 0; k < tp.length - 1; k++) if (rel < tp[k + 1][0]) {
+    const f = (rel - tp[k][0]) / (tp[k + 1][0] - tp[k][0]);
+    const e = f < 0.08 ? f * f / 0.16 / 0.92 * 1 : f;   // pehmea lahto
+    return { s: tp[k][1] + (tp[k + 1][1] - tp[k][1]) * Math.min(1, Math.max(0, f)), next: tp[k + 1] };
+  }
+  return null;
+}
+function hmStr(min) { min = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(min / 60)).padStart(2, '0')}.${String(min % 60).padStart(2, '0')}`; }
+function updateBuses(now) {
+  const seen = new Set();
+  if (busOn) for (const [bi, b] of BUS.entries()) {
+    const deps = (b.dep[now.dt.bus] || []).concat(now.dt.sch ? (b.dep.sch || []) : []);
+    for (const d of deps) {
+      if (now.dt.bus === 'sat13' && d >= 13 * 60) continue;
+      const st = busState(b, d * 60, now.sec); if (!st) continue;
+      const key = `b${bi}_${d}`; seen.add(key);
+      let v = buses.get(key);
+      if (!v) {
+        const col = LINE_COL[b.line] || '#444';
+        v = { obj: makeBus(col), lab: label(b.line, col), kind: 'bus', b, d };
+        v.lab.position.y = 7; v.obj.add(v.lab); v.obj.traverse(o => o.userData.v = v); busGroup.add(v.obj); buses.set(key, v);
+      }
+      v.st = st;
+      b.P.at(st.s, tmpV, tmpD); const ahead = b.P.at(st.s + 3, tmpV2);
+      v.obj.position.copy(tmpV);
+      v.obj.rotation.y = Math.atan2(-(ahead.z - tmpV.z), ahead.x - tmpV.x);
+      if (Math.hypot(ahead.x - tmpV.x, ahead.z - tmpV.z) < 0.01) v.obj.rotation.y = v.obj.rotation.y;
+    }
+  }
+  for (const [k, v] of buses) if (!seen.has(k)) { busGroup.remove(v.obj); buses.delete(k); if (selected === v) closeInfo(); }
+}
+function segPath(a, b) { if (SEGS[a + '-' + b]) return [SEGS[a + '-' + b], false]; if (SEGS[b + '-' + a]) return [SEGS[b + '-' + a], true]; return [null]; }
+// Junan koko reitti yhtena raiteena: osuudet perakkain, piikit (aseman ohi ajo ja paluu) pois ja tasoitus.
+// Asemien kohdat projisoidaan valmiille reitille, joten juna ei kaanny asemalla eika hyppaa osuuksien saumassa.
+const ROUTES = new Map();
+function trainRoute(t) {
+  const st = t.s.map(x => x[0]), key = st.join(',');
+  let r = ROUTES.get(key); if (r) return r;
+  r = { G: [], S: [] };
+  let pts = [], marks = [];
+  const close = () => {
+    if (pts.length > 1) {
+      let f = despike(pts.flat());
+      // tasoitus +-3 pistetta (n. 30 m), paat paikallaan
+      const n = f.length / 3, g = f.slice();
+      for (let i = 1; i < n - 1; i++) {
+        const w = Math.min(3, i, n - 1 - i); let sx = 0, sy = 0;
+        for (let j = -w; j <= w; j++) { sx += f[(i + j) * 3]; sy += f[(i + j) * 3 + 1]; }
+        g[i * 3] = sx / (2 * w + 1); g[i * 3 + 1] = sy / (2 * w + 1);
+      }
+      const P = new Path(g);
+      let from = 0;
+      for (const [k, x, y] of marks) {   // asema lahimpaan reitin pisteeseen, jarjestys sailyy
+        let best = from, bd = 1e18;
+        for (let i = from; i < n; i++) { const d = (g[i * 3] - x) ** 2 + (g[i * 3 + 1] - y) ** 2; if (d < bd) { bd = d; best = i; } }
+        r.G[k] = P; r.S[k] = P.s[best]; from = best;
+      }
+    }
+    pts = []; marks = [];
+  };
+  for (let k = 0; k < st.length - 1; k++) {
+    let raw = TR.segs[st[k] + '-' + st[k + 1]], rev = false;
+    if (!raw) { raw = TR.segs[st[k + 1] + '-' + st[k]]; rev = true; }
+    if (!raw) { close(); continue; }
+    let q = []; for (let i = 0; i < raw.length; i += 3) q.push([raw[i], raw[i + 1], raw[i + 2]]);
+    if (rev) q.reverse();
+    if (!pts.length) { pts = q; marks.push([k, q[0][0], q[0][1]]); }
+    else pts = pts.concat(q.slice(1));
+    marks.push([k + 1, q[q.length - 1][0], q[q.length - 1][1]]);
+  }
+  close();
+  ROUTES.set(key, r); return r;
+}
+function trainState(t, tsec) {
+  const s = t.s;
+  if (tsec < s[0][2] - 30 || tsec > s[s.length - 1][1] + 30) return null;
+  const r = trainRoute(t);
+  for (let k = 0; k < s.length; k++) {
+    if (tsec >= s[k][1] && tsec <= s[k][2]) {   // asemalla
+      const P = r.G[k]; if (!P) return null;
+      // lahtoasemalla juna seisoo kokonaan raiteella (perä asemalla), muuten keula asemalla
+      const sk = k === 0 ? Math.min(P.len, r.S[k] + trainLen(t)) : r.S[k];
+      return { P, s: sk, sgn: 1, k, stopped: true };
+    }
+    if (k < s.length - 1 && tsec > s[k][2] && tsec < s[k + 1][1]) {
+      const P = r.G[k]; if (!P || r.G[k + 1] !== P) return null;
+      let f = (tsec - s[k][2]) / (s[k + 1][1] - s[k][2]);
+      const a = s[k][3] ? 0.18 : 0, z = s[k + 1][3] ? 0.18 : 0;   // kiihdytys / jarrutus pysahtyessa
+      f = ease(f, a, z);
+      const s0 = k === 0 ? Math.min(r.S[k + 1], r.S[k] + trainLen(t)) : r.S[k];
+      return { P, s: s0 + f * (r.S[k + 1] - s0), sgn: 1, k, stopped: false };
+    }
+  }
+  return null;
+}
+function trainLen(t) { return (CARS[t.type] || 4) * 25.6; }
+// piste reitilla etaisyydella sc; reitin paiden yli suorana jatkeena
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
+function trackAt(st, sc, out) {
+  const P = st.P;
+  if (sc >= 0 && sc <= P.len) return P.at(sc, out);
+  const e = Math.max(0, Math.min(P.len, sc)), e2 = e === 0 ? Math.min(P.len, 8) : Math.max(0, P.len - 8);
+  P.at(e, _pa); P.at(e2, _pb);
+  const L = _pa.distanceTo(_pb) || 1, over = Math.abs(sc - e);
+  return out.set(_pa.x + (_pa.x - _pb.x) / L * over, _pa.y, _pa.z + (_pa.z - _pb.z) / L * over);
+}
+function ease(f, a, z) {
+  // nopeusprofiili: tasainen kiihdytys osuudella a, jarrutus osuudella z
+  const vmax = 1 / (1 - a / 2 - z / 2);
+  if (f < a) return vmax * f * f / (2 * a);
+  if (f > 1 - z) { const g = 1 - f; return 1 - vmax * g * g / (2 * z); }
+  return vmax * (a / 2 + (f - a));
+}
+
+// ---------- junien reaaliaikainen tilanne (Digitraffic) ----------
+const LIVE = new Map(); let liveAt = 0;
+async function fetchLive() {
+  if (typeof TR === 'undefined' || !TR) { setTimeout(fetchLive, 2000); return; }
+  try {
+    const r = await fetch('https://rata.digitraffic.fi/api/v1/live-trains/station/RI?arrived_trains=20&arriving_trains=40&departed_trains=20&departing_trains=40&include_nonstopping=true');
+    const d = await r.json(), now = Date.now();
+    LIVE.clear();
+    for (const t of d) {
+      const rows = t.timeTableRows.filter(x => TR.stations[x.stationShortCode]);
+      if (!rows.length) continue;
+      let delay = null, src = 'arvio';
+      for (const x of rows) if (x.actualTime) { delay = (Date.parse(x.actualTime) - Date.parse(x.scheduledTime)) / 1000; src = 'toteutunut'; }
+      if (delay === null) { const x = rows.find(x => x.liveEstimateTime); if (x) delay = (Date.parse(x.liveEstimateTime) - Date.parse(x.scheduledTime)) / 1000; }
+      const cancelled = t.cancelled || rows.every(x => x.cancelled);
+      if (delay === null && !cancelled) continue;
+      LIVE.set(t.trainNumber, { delay: delay || 0, src, cancelled, date: t.departureDate });
+    }
+    liveAt = now;
+  } catch (e) { console.warn('live-junat', e); }
+}
+function liveOK() { return speed === 1 && Math.abs(simOffset) < 120e3 && Date.now() - liveAt < 5 * 60e3; }
+fetchLive(); setInterval(fetchLive, 30e3);
+const CARS = { HL: 4, HV: 4, IC: 7, S: 6, PYO: 9, T: 14 };
+function updateTrains(now) {
+  const seen = new Set();
+  if (trainOn) for (const [list, off, tag] of [[TR.trains[now.dt.train], 0, 'd'], [TR.trains[now.prev.train], 86400, 'p']]) {
+    for (const t of list || []) {
+      const lv = liveOK() ? LIVE.get(t.no) : null; if (lv && lv.cancelled) continue;
+      const st = trainState(t, now.sec + off - (lv ? lv.delay : 0)); if (!st) continue;
+      const key = `${tag}${t.no}`; seen.add(key);
+      let v = trains.get(key);
+      if (!v) {
+        const col = TRAIN_COL[t.type] || '#555';
+        const n = CARS[t.type] || 4, obj = new THREE.Group(), cars = [];
+        for (let i = 0; i < n; i++) { const c = t.cat === 'G' ? makeWagon(WAGON_COL[(t.no + i * 7) % WAGON_COL.length], i === 0) : makeCar(col); obj.add(c); cars.push(c); }
+        v = { obj, cars, lab: label(t.n.length > 6 ? String(t.no) : t.n, col), kind: 'train', t };
+        obj.add(v.lab); obj.traverse(o => o.userData.v = v); trainGroup.add(obj); trains.set(key, v);
+      }
+      v.st = st; v.live = lv;
+      for (let i = 0; i < v.cars.length; i++) {
+        const sc = st.s - st.sgn * (i * 25.6 + 12.8);
+        trackAt(st, sc - st.sgn * 9, tmpV); trackAt(st, sc + st.sgn * 9, tmpV2);   // taka- ja etuteli
+        const dx = tmpV2.x - tmpV.x, dz = tmpV2.z - tmpV.z, L = Math.hypot(dx, dz);
+        const c = v.cars[i];
+        if (L > 2) c.userData.yaw = Math.atan2(-dz, dx);                 // lyhyt erotus: pidetaan edellinen suunta
+        const yaw = c.userData.yaw ?? 0, ux = Math.cos(yaw), uz = -Math.sin(yaw);
+        // keskikohta telien valissa; oikeanpuoleinen raide: siirto kulkusuuntaan nahden oikealle
+        c.position.set((tmpV.x + tmpV2.x) / 2 - uz * 2.2, (tmpV.y + tmpV2.y) / 2, (tmpV.z + tmpV2.z) / 2 + ux * 2.2);
+        c.rotation.y = yaw;
+      }
+      v.lab.position.copy(v.cars[0].position); v.lab.position.y += 8;
+    }
+  }
+  for (const [k, v] of trains) if (!seen.has(k)) { trainGroup.remove(v.obj); trains.delete(k); if (selected === v) closeInfo(); }
+}
+// kulkuneuvot nakyviin myos kaukaa: skaalaa etaisyyden mukaan
+function scaleVehicles() {
+  for (const v of [...buses.values(), ...trains.values()]) {
+    const p = v.kind === 'bus' ? v.obj.position : v.cars[0].position;
+    const a = IDX.area, ex = p.x + ORIGIN[0], ny = -p.z + ORIGIN[1];
+    v.obj.visible = ex > a[0] - 300 && ex < a[2] + 300 && ny > a[1] - 300 && ny < a[3] + 300;   // vain kartta-alueella
+    const k = Math.max(1, camera.position.distanceTo(p) / 900);
+    if (v.kind === 'bus') v.obj.scale.setScalar(k);
+    else v.cars.forEach(c => c.scale.set(1, k, k));
+  }
+}
+
+// ---------- tietokortti ----------
+const info = $('info');
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function closeInfo() { info.classList.remove('on'); selected = null; }
+info.querySelector('.x').onclick = closeInfo;
+function showInfo(v, now) {
+  selected = v; info.classList.add('on');
+  if (v.kind === 'bus') {
+    const b = v.b, col = LINE_COL[b.line] || '#444';
+    $('iTitle').innerHTML = `<span class="ln" style="background:${col}">${esc(b.line)}</span>${esc(b.dest)}`;
+    const nx = v.st && v.st.next;
+    $('iBody').innerHTML = `<p>Bussi · R-liikenne · lähtö ${esc(b.tp[0][2])} klo ${hmStr(v.d)}</p>` +
+      `<p>Reitti: ${b.tp.map(t => esc(t[2]) + ' ' + hmStr(v.d + t[0])).join(' → ')}</p>` +
+      (nx ? `<p>Seuraava ajantasauspysäkki: <b>${esc(nx[2])}</b> klo ${hmStr(v.d + nx[0])}</p>` : '');
+  } else {
+    const t = v.t, col = TRAIN_COL[t.type] || '#555';
+    const title = t.cat === 'C' ? `${t.n}-juna` : t.cat === 'G' ? 'Tavarajuna' : `${t.type} ${t.no}`;
+    const st = v.st, s = t.s, nk = st ? (st.stopped ? st.k : st.k + 1) : 0;
+    const nm = c => esc(TR.stations[c] || c);
+    const next = s[Math.min(nk, s.length - 1)], lv = v.live, dl = lv ? lv.delay : 0;
+    $('iTitle').innerHTML = `<span class="ln" style="background:${col}">${esc(t.cat === 'C' ? t.n : t.type)}</span>${esc(t.to)}`;
+    $('iBody').innerHTML = `<p>${esc(title)} · juna nro ${t.no} · ${esc(t.from)} → ${esc(t.to)}</p>` +
+      (st && st.stopped ? `<p>Pysähtyneenä: <b>${nm(next[0])}</b>, lähtee ${hmStr((next[2] + dl) / 60)}</p>` :
+        `<p>Seuraavaksi: <b>${nm(next[0])}</b> ${next[3] ? 'saapuu' : 'ohittaa'} ${hmStr((next[1] + dl) / 60)}</p>`) +
+      (lv ? `<p><b>${Math.abs(dl) < 60 ? 'Aikataulussa' : dl > 0 ? `Myöhässä ${Math.round(dl / 60)} min` : `Etuajassa ${Math.round(-dl / 60)} min`}</b> · reaaliaikainen tieto (Digitraffic, ${lv.src})</p>`
+          : `<p>Aikataulun mukainen sijainti (Digitraffic)${liveOK() ? ' · ei reaaliaikaista tietoa tälle junalle' : ''}</p>`) +
+      (t.cat === 'G' ? '<p>Tavarajunien aikataulut voivat poiketa paljonkin.</p>' : '');
+  }
+}
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downXY = null;
+renderer.domElement.addEventListener('pointerdown', e => downXY = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 5) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(vehicles.children, true).find(h => h.object.userData.v);
+  if (hit) showInfo(hit.object.userData.v, nowState); else closeInfo();
+});
+
+// ---------- kamera <-> URL ----------
+function setView(lat, lon, dist, head, tilt) {
+  const [E, N] = toTM(lat, lon);
+  const x = E - ORIGIN[0], z = -(N - ORIGIN[1]);
+  const y = 20;
+  const ph = (90 - tilt) * Math.PI / 180, th = head * Math.PI / 180;
+  controls.target.set(x, y, z);
+  camera.position.set(x - Math.sin(th) * Math.sin(ph) * dist, y + Math.cos(ph) * dist, z + Math.cos(th) * Math.sin(ph) * dist);
+  controls.update();
+}
+function readHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  let m = h.match(/^@?(-?[\d.]+),(-?[\d.]+),([\d.]+),(-?[\d.]+),([\d.]+)/);
+  if (m) return m.slice(1, 6).map(Number);
+  m = h.match(/^k(\d+)-(\d+)-(\d+)-(\d+)-(\d+)$/);   // claude.ai:n kanssa yhteensopiva muoto
+  if (m) return [m[1] / 1e5, m[2] / 1e5, +m[3], +m[4], +m[5]];
+  return null;
+}
+let hashTimer = 0;
+function writeHash() {
+  const t = controls.target, [lat, lon] = fromTM(t.x + ORIGIN[0], -t.z + ORIGIN[1]);
+  const off = camera.position.clone().sub(t), dist = off.length();
+  const tilt = 90 - Math.acos(off.y / dist) * 180 / Math.PI;
+  const head = ((Math.atan2(off.x, -off.z) * 180 / Math.PI) + 180 + 360) % 360;
+  const k = `k${Math.round(lat * 1e5)}-${Math.round(lon * 1e5)}-${Math.round(dist)}-${Math.round(head)}-${Math.round(tilt)}`;
+  history.replaceState(null, '', '#' + k);
+}
+controls.addEventListener('change', () => { clearTimeout(hashTimer); hashTimer = setTimeout(writeHash, 400); });
+addEventListener('hashchange', () => { const v = readHash(); if (v) setView(...v); });
+const HOME = [60.7365, 24.7765, 1500, 20, 42];
+
+// ---------- napit ----------
+document.querySelectorAll('#speed button').forEach(b => b.onclick = () => {
+  const s = +b.dataset.s;
+  if (s === 1) simOffset = 0;
+  speed = s; document.querySelectorAll('#speed button').forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+function toggle(id, fn) { const b = $(id); b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); fn(on); }; }
+toggle('tPix', on => pixOn = on);
+toggle('tOrtho', on => { orthoOn = on; tileObj.forEach(o => applyOrtho(o)); });
+toggle('tBus', on => { busOn = on; busGroup.visible = on; });
+toggle('tTree', on => { TREES.on = on; updateTrees(); });
+toggle('tTrain', on => { trainOn = on; trainGroup.visible = on; });
+toggle('tWx', on => { WX.on = on; showWeather(); });
+$('tHome').onclick = () => setView(...HOME);
+
+// ---------- vuorokauden valo ----------
+const SKY_DAY = SKY.clone(), SKY_NIGHT = new THREE.Color('#1a2433');
+function sunElev(ms) {      // asteina, Riihimaki 60,74 N 24,77 E
+  const d = new Date(ms), doy = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
+  const decl = -23.44 * Math.cos(2 * Math.PI / 365 * (doy + 10)) * Math.PI / 180;
+  const utcH = d.getUTCHours() + d.getUTCMinutes() / 60, ha = (utcH + 24.77 / 15 - 12) * 15 * Math.PI / 180, lat = 60.74 * Math.PI / 180;
+  return Math.asin(Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(ha)) * 180 / Math.PI;
+}
+function setDaylight(ms) {
+  const e = sunElev(ms), day = THREE.MathUtils.smoothstep(e, -7, 4);
+  hemi.intensity = 0.45 + 0.95 * day; sun.intensity = 0.25 + 1.75 * day;
+  SKY.copy(SKY_NIGHT).lerp(SKY_DAY, day); weatherLight(day); scene.fog.color.copy(SKY);
+  FACADE_U.uNight.value = 1 - THREE.MathUtils.smoothstep(e, -5, 1);
+}
+
+
+// ---------- reaaliaikainen saa (Ilmatieteen laitos, avoin data) ----------
+const WX = { on: true, ok: false, t: NaN, ws: 0, wd: 0, rain: 0, cloud: 4, vis: 50000, wawa: 0, time: '', snow: false, sta: '' };
+const WX_STA = [[60.59589, 24.80297, 'Hyvinkää'], [60.50872, 24.65375, 'Nurmijärvi'], [60.62773, 25.19342, 'Mäntsälä'], [60.49825, 25.06755, 'Järvenpää']];
+function wxUrl() {
+  const st = new Date(Date.now() - 2 * 3600e3).toISOString().slice(0, 19) + 'Z';
+  return 'https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=fmi::observations::weather::simple'
+    + '&place=Riihim%C3%A4ki&maxlocations=4&parameters=t2m,ws_10min,wd_10min,ri_10min,r_1h,n_man,wawa,vis&timestep=10&starttime=' + st;
+}
+async function fetchWeather() {
+  try {
+    const x = new DOMParser().parseFromString(await (await fetch(wxUrl())).text(), 'text/xml');
+    const best = {}, tag = (e, n) => e.getElementsByTagNameNS('*', n)[0].textContent;
+    for (const e of x.getElementsByTagNameNS('*', 'BsWfsElement')) {
+      const v = parseFloat(tag(e, 'ParameterValue')); if (!isFinite(v)) continue;
+      const p = tag(e, 'pos').trim().split(/\s+/).map(Number), n = tag(e, 'ParameterName'), tm = tag(e, 'Time');
+      const d = Math.hypot(p[0] - 60.7395, (p[1] - 24.7756) * 0.49), b = best[n];
+      if (!b || d < b.d - 1e-6 || (Math.abs(d - b.d) < 1e-6 && tm > b.tm)) best[n] = { d, tm, v, p };
+    }
+    if (!best.t2m) throw new Error('ei havaintoja');
+    const g = (n, def) => best[n] ? best[n].v : def;
+    WX.t = g('t2m', NaN); WX.ws = g('ws_10min', 0); WX.wd = g('wd_10min', 0);
+    WX.cloud = Math.min(8, g('n_man', 4)); WX.vis = g('vis', 50000); WX.wawa = g('wawa', 0);
+    const w = WX.wawa, precipCode = (w >= 50 && w < 90);
+    WX.rain = g('ri_10min', NaN); if (!isFinite(WX.rain)) WX.rain = g('r_1h', 0);
+    if (precipCode && WX.rain < 0.1) WX.rain = 0.3;
+    if (!precipCode && WX.rain < 0.05) WX.rain = 0;
+    WX.snow = (w >= 70 && w < 80) || (w >= 85 && w <= 87) || (WX.rain > 0 && WX.t < 0.5 && !(w >= 50 && w < 70));
+    const tp = best.t2m.p, s = WX_STA.find(a => Math.abs(a[0] - tp[0]) < 0.01 && Math.abs(a[1] - tp[1]) < 0.01);
+    WX.sta = s ? s[2] : 'lähin asema'; WX.time = best.t2m.tm; WX.ok = true;
+  } catch (e) { console.warn('saa', e); }
+  showWeather();
+}
+function showWeather() {
+  const el = $('wx'); if (!el) return;
+  if (!WX.on) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (!WX.ok) { el.textContent = 'Säätietoja ei saatu juuri nyt.'; return; }
+  const dirs = ['pohjoisesta', 'koillisesta', 'idästä', 'kaakosta', 'etelästä', 'lounaasta', 'lännestä', 'luoteesta'];
+  const sky = WX.cloud <= 1 ? 'selkeää' : WX.cloud <= 4 ? 'puolipilvistä' : WX.cloud <= 6 ? 'melko pilvistä' : 'pilvistä';
+  const pr = WX.rain <= 0 ? 'ei sadetta' : (WX.snow ? 'lumisadetta' : 'sadetta') + ` ${WX.rain.toFixed(1)} mm/h`;
+  const vis = WX.vis >= 10000 ? '' : ` · näkyvyys ${(WX.vis / 1000).toFixed(1)} km`;
+  const tm = new Date(WX.time).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Helsinki' });
+  el.innerHTML = '';
+  const b = document.createElement('b'); b.textContent = `${WX.t.toFixed(1)} °C`; el.append(b);
+  el.append(document.createTextNode(`${sky}, ${pr}`), document.createElement('br'),
+    document.createTextNode(`tuuli ${WX.ws.toFixed(1)} m/s ${dirs[Math.round(WX.wd / 45) % 8]}${vis}`), document.createElement('br'));
+  const s = document.createElement('span'); s.className = 's'; s.textContent = `Havainto ${tm}, ${WX.sta} · Ilmatieteen laitos`; el.append(s);
+}
+// sade- ja lumihiukkaset kameran ymparilla
+const WXN = 9000, wxPos = new Float32Array(WXN * 3);
+for (let i = 0; i < WXN * 3; i++) wxPos[i] = Math.random();
+const wxGeo = new THREE.BufferGeometry(); wxGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WXN * 3), 3));
+const wxDot = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.45, 'rgba(255,255,255,0.8)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
+const wxMat = new THREE.PointsMaterial({ color: 0xffffff, size: 3, map: wxDot, sizeAttenuation: false, transparent: true, opacity: 0.85, depthWrite: false, fog: false });
+const wxPts = new THREE.Points(wxGeo, wxMat); wxPts.frustumCulled = false; wxPts.visible = false; scene.add(wxPts);
+function weatherLight(day) {
+  if (!WX.on || !WX.ok) return;
+  const c = WX.cloud / 8, p = Math.min(1, WX.rain / 3);
+  sun.intensity *= 1 - 0.7 * c; hemi.intensity *= 1 - 0.12 * c - 0.1 * p;
+  const grey = new THREE.Color(0.58, 0.61, 0.64).multiplyScalar(0.25 + 0.75 * day);
+  SKY.lerp(grey, Math.min(0.85, 0.65 * c + 0.3 * p));
+}
+function updateWeatherFx(dt) {
+  const on = WX.on && WX.ok;
+  const far = on ? THREE.MathUtils.clamp(WX.vis * 0.9, 350, 9000) : 9000;
+  scene.fog.far = far; scene.fog.near = Math.min(3500, far * 0.3);
+  const it = on ? WX.rain : 0;
+  wxPts.visible = it > 0;
+  if (!wxPts.visible) return;
+  const dist = camera.position.distanceTo(controls.target), B = THREE.MathUtils.clamp(dist * 0.9, 120, 1400), k = B / 200;
+  const fall = (WX.snow ? 1.3 : 8) * k, rad = (WX.wd + 180) * Math.PI / 180, wv = WX.ws * (WX.snow ? 1 : 0.4) * k;
+  const wx = Math.sin(rad) * wv, wz = -Math.cos(rad) * wv, s = dt / 1000;
+  wxMat.size = (WX.snow ? 4.5 : 2.2) * Math.min(devicePixelRatio, 2); wxMat.color.set(WX.snow ? 0xffffff : 0xb8c6d4); wxMat.opacity = WX.snow ? 0.9 : 0.55;
+  const n = Math.round(WXN * Math.min(1, 0.12 + WX.rain / 4));
+  wxGeo.setDrawRange(0, n);
+  const a = wxGeo.attributes.position.array, c = camera.position;
+  for (let i = 0; i < n; i++) {
+    const j = i * 3;
+    wxPos[j] = (wxPos[j] + wx * s / B + (WX.snow ? Math.sin(i + performance.now() / 900) * 0.0004 : 0)) % 1; if (wxPos[j] < 0) wxPos[j] += 1;
+    wxPos[j + 1] = (wxPos[j + 1] - fall * s / B) % 1; if (wxPos[j + 1] < 0) wxPos[j + 1] += 1;
+    wxPos[j + 2] = (wxPos[j + 2] + wz * s / B) % 1; if (wxPos[j + 2] < 0) wxPos[j + 2] += 1;
+    a[j] = c.x + (wxPos[j] - 0.5) * B; a[j + 1] = c.y + (wxPos[j + 1] - 0.6) * B; a[j + 2] = c.z + (wxPos[j + 2] - 0.5) * B;
+  }
+  wxGeo.attributes.position.needsUpdate = true;
+}
+fetchWeather(); setInterval(fetchWeather, 10 * 60e3);
+
+// ---------- silmukka ----------
+let nowState = null, lastLod = 0, lastInfo = 0;
+function tick(tNow) {
+  const dt = tNow - lastReal; lastReal = tNow;
+  simOffset += (speed - 1) * dt;
+  const ms = Date.now() + simOffset, h = helsinki(ms), pIso = prevIso(h.iso);
+  nowState = { sec: h.sec, dt: dayType(h.iso, h.wd), prev: dayType(pIso, wdOf(pIso)) };
+  $('time').textContent = h.hm;
+  $('day').textContent = `${h.wd} ${h.iso.slice(8, 10)}.${h.iso.slice(5, 7)}.${speed > 1 ? ' · nopeutettu ×' + speed : ''}`;
+  if (TR) { updateBuses(nowState); updateTrains(nowState); scaleVehicles(); }
+  setDaylight(ms);
+  updateWeatherFx(dt);
+  if (tNow - lastLod > 400) { updateLOD(); lastLod = tNow; }
+  if (selected && tNow - lastInfo > 1000) { showInfo(selected, nowState); lastInfo = tNow; }
+  controls.update();
+  const d = camera.position.distanceTo(controls.target);
+  camera.near = Math.max(1, d / 200); camera.updateProjectionMatrix();
+  if (pixOn) composer.render(); else renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+// ---------- kaynnistys ----------
+async function start() {
+  [IDX, TR] = await Promise.all([fetch('index.json').then(r => r.json()), fetch('transit.json').then(r => r.json())]);
+  ORIGIN = IDX.origin;
+  const v = readHash() || HOME; setView(...v);
+  const { area, block, tile } = IDX;
+  for (const [i, j] of IDX.b) {
+    const tiles = [`d_${i}_${j}`];
+    const cx = area[0] + (i + 0.5) * block - ORIGIN[0], cy = area[1] + (j + 0.5) * block - ORIGIN[1];
+    blocks.set(`${i}_${j}`, { name: `b_${i}_${j}`, tiles, cx, cy });
+  }
+  initTransit();
+  requestAnimationFrame(tick);
+  window.kartta = { TREES, seasonNow, WX, fetchWeather, showWeather, scene, camera, controls, buses, trains, tileObj, setView, shift: ms => { simOffset += ms; }, step: n => { for (let i = 0; i < n; i++) tick(performance.now()); } };
+}
+start().catch(e => { loadEl.textContent = 'Kartan lataus epäonnistui: ' + e.message; console.error(e); });
+}
+</script>
+</body>
+</html>
