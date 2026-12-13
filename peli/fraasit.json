@@ -1,0 +1,13 @@
+{
+  "_ohje": "Pelaajan valmiit fraasit (ei vapaata chattia). id = tunnus, jolla hahmojen 'vastaukset' viittaavat fraasiin; teksti = mitä pelaajan puhekuplassa lukee. Näppäimet 1-8 tässä järjestyksessä.",
+  "fraasit": [
+    { "id": "tervehdys", "teksti": "Moi!" },
+    { "id": "mitakuuluu", "teksti": "Mitä kuuluu?" },
+    { "id": "kiitos", "teksti": "Kiitos!" },
+    { "id": "asema", "teksti": "Missä on asema?" },
+    { "id": "seuraa", "teksti": "Tule mukaan!" },
+    { "id": "odota", "teksti": "Odota hetki!" },
+    { "id": "jee", "teksti": "Jee!" },
+    { "id": "heippa", "teksti": "Heippa!" }
+  ]
+}

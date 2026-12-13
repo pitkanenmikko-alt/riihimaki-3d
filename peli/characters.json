@@ -1,0 +1,214 @@
+{
+ "lahde": "hahmopohja.json",
+ "hahmot": [
+  {
+   "alias": "Asemapäivystäjä",
+   "rooli": "junien tuntija",
+   "paikka": "asema",
+   "sade": 25,
+   "milloin": [
+    {
+     "paivat": "joka päivä",
+     "klo": "05:30-23:30"
+    }
+   ],
+   "aani": {
+    "palvelu": "elevenlabs",
+    "nimi": "Matti",
+    "voice_id": "v5DK1lMnDuHGxVoZ6wn9"
+   },
+   "kaytos": "puhuu",
+   "repliikit": [
+    {
+     "teksti": "Juna lähtee kohta, kiire on!",
+     "aani": "audio/eero-1.mp3"
+    },
+    {
+     "teksti": "Bussi Pohjankorpeen lähtee varttia vaille.",
+     "aani": "audio/eero-2.mp3"
+    },
+    {
+     "teksti": "Huomenta!",
+     "aani": "audio/eero-3.mp3"
+    }
+   ],
+   "vastaukset": {
+    "tervehdys": "Huomenta!",
+    "asema": "Seisot sen edessä, hyvä ihminen.",
+    "kiitos": "Ei kestä."
+   },
+   "malli": "Male_Adult_03",
+   "sijainti": [
+    378890,
+    6735249
+   ],
+   "paikka_selite": "paikka 'asema'",
+   "aikataulu": [
+    {
+     "d": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "a": 330,
+     "b": 1410
+    }
+   ]
+  },
+  {
+   "alias": "Lasimestari",
+   "rooli": "lasinpuhaltaja",
+   "paikka": "Tehtaankatu 23",
+   "sade": 15,
+   "milloin": [
+    {
+     "paivat": "ti-su",
+     "klo": "10:00-18:00"
+    }
+   ],
+   "aani": {
+    "palvelu": "elevenlabs",
+    "nimi": "Lumi",
+    "voice_id": "c4ZwDxrFaobUF5e1KlEM"
+   },
+   "kaytos": "puhuu",
+   "repliikit": [
+    {
+     "teksti": "Hei! Oletko käynyt Lasimuseossa?",
+     "aani": "audio/aino-1.mp3"
+    },
+    {
+     "teksti": "Täällä lasia puhallettiin vuosikymmeniä.",
+     "aani": "audio/aino-2.mp3"
+    },
+    {
+     "teksti": "Mukavaa päivänjatkoa!",
+     "aani": "audio/aino-4.mp3"
+    }
+   ],
+   "vastaukset": {
+    "tervehdys": "Hei vaan!",
+    "kiitos": "Kiitos itsellesi!"
+   },
+   "malli": "Female_Adult_02",
+   "sijainti": [
+    376575.1,
+    6735072.5
+   ],
+   "paikka_selite": "osoite Tehtaankatu 23 (Riihimäki), rakennuksen seinällä (12.1 m osoitepisteestä)",
+   "aikataulu": [
+    {
+     "d": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "a": 600,
+     "b": 1080
+    }
+   ]
+  },
+  {
+   "alias": "Torin viheltäjä",
+   "rooli": "kävelijä",
+   "paikka": "Hämeenaukio",
+   "sade": 60,
+   "milloin": [
+    {
+     "paivat": "ma-la",
+     "klo": "08:00-20:00"
+    }
+   ],
+   "aani": "selain",
+   "kaytos": "viheltaa",
+   "melodia": "G5:1 A5:1 B5:1 G5:1 D6:2 B5:1 - G5:1 A5:1 B5:2 A5:2 G5:3 -:1",
+   "tempo": 132,
+   "repliikit": [
+    "♪ fiu fiu ♪"
+   ],
+   "malli": "Male_Adult_08",
+   "sijainti": [
+    378329,
+    6735343
+   ],
+   "paikka_selite": "pysäkki Hämeenaukio",
+   "aikataulu": [
+    {
+     "d": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+     ],
+     "a": 480,
+     "b": 1200
+    }
+   ]
+  },
+  {
+   "alias": "Hämeenkadun kulkija",
+   "rooli": "kaupunkilainen",
+   "paikka": "Hämeenkatu 30",
+   "sade": 20,
+   "milloin": [
+    {
+     "paivat": "ma-pe",
+     "klo": "11:00-19:00"
+    },
+    {
+     "paivat": "la",
+     "klo": "10:00-15:00"
+    }
+   ],
+   "aani": {
+    "palvelu": "selain",
+    "korkeus": 1.15
+   },
+   "kaytos": "puhuu",
+   "repliikit": [
+    "Hyvää päivää.",
+    "Tämä katu on vilkas iltapäivisin.",
+    "Mukava ilma kävellä."
+   ],
+   "vastaukset": {
+    "tervehdys": "Päivää!",
+    "mitakuuluu": "Kiitos hyvää, entä itsellesi?"
+   },
+   "malli": "Female_Adult_05",
+   "sijainti": [
+    378545.7,
+    6735714.9
+   ],
+   "paikka_selite": "osoite Hämeenkatu 30 (Riihimäki), rakennuksen seinällä (6.2 m osoitepisteestä)",
+   "aikataulu": [
+    {
+     "d": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "a": 660,
+     "b": 1140
+    },
+    {
+     "d": [
+      5
+     ],
+     "a": 600,
+     "b": 900
+    }
+   ]
+  }
+ ]
+}
