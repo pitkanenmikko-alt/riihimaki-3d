@@ -36,3 +36,16 @@ WASD / nuolet liiku · Shift juokse · vedä hiirellä katso · rulla kameran et
 MML (Maastotietokanta, korkeusmalli, laser 5 p, osoitteet) CC BY 4.0 – maininta lähdepaneelissa, joka näkyy aloituksessa ja Lähteet-napista.
 Laserrasterijohdannaisia ei julkaista alle 2 m pikselillä (peli ei tee uusia rastereita). Kaupungin ilmakuva 2025 vain ei-kaupalliseen käyttöön – peli on ilmainen.
 Rocketbox-hahmot MIT (`people/LICENSE-rocketbox.md`).
+
+## Moninpeli (vaihe 1)
+Palvelin kansiossa `server/` (ks. server/README.md). Paikallinen testi: `python server/local_server.py` ja peli kahdessa selainikkunassa (esim. http://localhost:8765/web_peli/ ja http://127.0.0.1:8765/web_peli/). Pelaaja valitsee nimimerkin, muut näkyvät hahmoina nimen kanssa ja fraasit (1–8) näkyvät heille puhekuplina. Ilman palvelinta peli on yksinpeli. Palvelimen osoite: `<meta name="riihi-mp">` tai `?mp=wss://…/ws`.
+
+## Kadut (koko pelialue 8 x 8 km, 16.12.2026)
+Ajojärjestys: `scripts/peli_digiroad.py` (Digiroad WFS → data/digiroad/), `scripts/peli_kadut.py` (pinnat ja kalusteet → `kadut/k_i_j.json`, 200 m palat, noin 25 s), `scripts/peli_sillat.py` (siltakansien korkeudet laserkeilauksesta; aja AINA peli_kadut.py:n jälkeen). OSM: `data/peli_osm_kaupunki.json` (Overpass).
+- OSM antaa linjat, suojatiet, saarekkeet ja kalusteet; Digiroad täydentää leveyden, päällysteen, valaistuksen ja nopeus-, väistämis-, stop- ja etuajomerkit. Suurin osa katuvaloista on sijoitettu likimääräisesti (32 m välein).
+- Pinnat leikataan pelin maaston kolmioihin (12,5 m verkko, lävistäjä 00-11), joten ne myötäilevät maastoa. Selain lataa alle 300 m päässä olevat palat, poistaa yli 450 m päässä olevat.
+- 69 siltaa: maastotaso prio 4, `groundAt(x, y, 0, 4, korkeus)`; sillan yli ja ali voi kulkea, bussit ajavat kannella (`deckAt`). Pilareita ei ole.
+- Tunneleita ja alikulkuja ei mallinneta (väylä puuttuu tunnelin kohdalta).
+- Materiaaleilla on oma `customProgramCacheKey`, muuten three jakaa saman varjostimen.
+- Palautus keskustan versioon: `data/peli_kadut_keskusta_varmuus/` → `web_peli/kadut/`, `data/peli_index_ennen_koko_kaupunkia.html` → `web_peli/index.html`, skripti `scripts/peli_kadut_keskusta_vanha.py`. Laserpylväät vain keskustasta (`scripts/peli_pylvaat.py`).
+- Tekstuurit `tex/` (Poly Haven CC0). Valaistus: auringon varjot pelaajan ympärillä, iltaisin 8 lähintä katuvaloa oikeina valoina.
